@@ -330,7 +330,9 @@ def build_server(
             annotations=annotations,
         )
 
-    def search_companies(query: str, page: int = 1, per_page: int = 20) -> dict:
+    def search_companies(
+        query: str, page: int = 1, per_page: int = 20
+    ) -> dict[str, Any]:
         """Busca por razão social, fantasia ou CNPJ; query mínimo 4 caracteres.
         page: 1–50; per_page: 1–20. Use advanced_search para filtros estruturados.
         """

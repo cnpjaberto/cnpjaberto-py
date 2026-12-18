@@ -24,6 +24,7 @@ async def test_tool_discovery_and_schemas(sdk):
     assert set(TOOLS.values()) | {"search"} == {case[0] for case in CASES}
     for tool in tools.values():
         assert tool.description
+        assert tool.outputSchema, tool.name
         assert tool.annotations.readOnlyHint is True
         assert tool.annotations.destructiveHint is False
         assert "self" not in tool.inputSchema["properties"]
@@ -202,14 +203,20 @@ async def test_social_replies_list_profiles_per_company_and_keep_json(sdk, httpx
         "social_contact_status": "missing",
         "social_evidence": [],
     }
-    for data in (company, {"results": rows}, empty):
+    search = {"results": [{"cnpj": "00.000.000/0001-91", "razao_social": "Exemplo"}]}
+    for data in (search, company, {"results": rows}, empty):
         httpx_mock.add_response(json=data)
     server = build_server(client=sdk)
     async with create_connected_server_and_client_session(
         server._mcp_server
     ) as session:
-        single = await session.call_tool(
-            "company_social_links", {"cnpj": company["cnpj"]}
+        match = await session.call_tool("search_companies", {"query": "Exemplo"})
+        assert match.structuredContent == search
+        cnpj = match.structuredContent["results"][0]["cnpj"]
+        single = await session.call_tool("company_social_links", {"cnpj": cnpj})
+        assert (
+            httpx_mock.get_requests()[1].url.path
+            == "/api/cnpj/00000000000191/presenca-digital"
         )
         batch = await session.call_tool(
             "company_social_links_batch", {"cnpjs": [row["cnpj"] for row in rows]}

@@ -167,7 +167,7 @@ class Client:
 
     # ── Tools ────────────────────────────────────────────────────────
 
-    def lookup(self, cnpj: str) -> dict:
+    def lookup(self, cnpj: str) -> dict[str, Any]:
         """Consulta CNPJ completo (14 caracteres, numérico ou alfanumérico).
         Com API key, estabelecimentos contém apenas o estabelecimento solicitado.
         Use filiais para paginar os demais. Sócios e demais campos são preservados.
@@ -230,7 +230,7 @@ class Client:
         per_page: int = 50,
         uf: str | None = None,
         q: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Filiais por CNPJ completo; filtro UF e busca textual q. Página/tamanho: 1–200."""
         _range("page", page, 1, 200)
         _range("per_page", per_page, 1, 200)
@@ -239,7 +239,7 @@ class Client:
             params={"page": page, "per_page": per_page, "uf": uf, "q": q},
         )
 
-    def search(self, q: str, *, page: int = 1, per_page: int = 20) -> dict:
+    def search(self, q: str, *, page: int = 1, per_page: int = 20) -> dict[str, Any]:
         """Busca por razão social, fantasia ou dígitos do CNPJ. ``q`` exige no
         mínimo 4 caracteres; ``per_page`` é limitado a 20."""
         if len(q.strip()) < 4:
@@ -257,7 +257,7 @@ class Client:
         cpf: str | None = None,
         exclude: str | None = None,
         limit: int = 20,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Empresas onde a pessoa aparece como sócia. ``cpf`` em dígitos
         (parcial é aceito) ajuda a desambiguar homônimos; ``exclude`` remove
         um ``cnpj_basico`` específico do resultado."""
@@ -275,7 +275,7 @@ class Client:
         *,
         exclude: str | None = None,
         limit: int = 20,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """PRO: empresas registradas no mesmo endereço (CEP, logradouro, número).
         ``cep`` precisa ter exatamente 8 dígitos, sem traço."""
         _range("limit", limit, 1, 100)
@@ -301,7 +301,7 @@ class Client:
         telefone: str | None = None,
         exclude: str | None = None,
         limit: int = 20,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """PRO: empresas que compartilham um contato. Informe ``email`` OU
         (``ddd`` E ``telefone``); a busca por telefone exige o DDD separado."""
         _range("limit", limit, 1, 100)
@@ -318,7 +318,7 @@ class Client:
             },
         )
 
-    def cnae_stats(self, codigo: str) -> dict:
+    def cnae_stats(self, codigo: str) -> dict[str, Any]:
         """Estatísticas agregadas de um CNAE (contagem, top UFs, etc.)."""
         code = re.sub(r"[./-]", "", codigo)
         if not re.fullmatch(r"[0-9]{7}", code):
@@ -354,11 +354,11 @@ class Client:
             text=True,
         )
 
-    def panorama_overview(self, *, sem_mei: bool = False) -> dict:
+    def panorama_overview(self, *, sem_mei: bool = False) -> dict[str, Any]:
         """Panorama nacional: totais, top UFs, top CNAEs, faixas de capital."""
         return self._get("/api/panorama/overview", params={"sem_mei": sem_mei})
 
-    def panorama_year(self, year: int, *, sem_mei: bool = False) -> dict:
+    def panorama_year(self, year: int, *, sem_mei: bool = False) -> dict[str, Any]:
         """Recorte anual: aberturas, fechamentos, série mensal, top CNAEs e UFs."""
         return self._get(f"/api/panorama/year/{int(year)}", params={"sem_mei": sem_mei})
 
@@ -934,7 +934,7 @@ class Client:
         *,
         exclude: str | None = None,
         limit: int = 20,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Resumo em lote de até 10.000 sócios (nome e cpf opcional).
         A ordem dos resultados corresponde à ordem de items. Consulta sem escrita.
         """
