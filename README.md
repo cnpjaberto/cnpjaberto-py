@@ -1,6 +1,6 @@
 # cnpjaberto
 
-SDK Python e servidor **Model Context Protocol (MCP)** para o [CNPJ Aberto](https://cnpjaberto.com.br). A versão 0.3.0 oferece **58 ferramentas**: consulta cadastral, busca avançada, prospecção, vínculos societários, recursos PRO, compliance, panoramas publicados e catálogos B3/CVM.
+SDK Python e servidor **Model Context Protocol (MCP)** para o [CNPJ Aberto](https://cnpjaberto.com.br). A versão 0.3.1 oferece **58 ferramentas**: consulta cadastral, busca avançada, prospecção, vínculos societários, recursos PRO, compliance, panoramas publicados e catálogos B3/CVM.
 
 O [GitHub](https://github.com/cnpjaberto/cnpjaberto-py) é a fonte oficial. Use Python 3.10+. O SDK é síncrono; o servidor MCP executa as consultas em workers para não bloquear o protocolo.
 
@@ -83,6 +83,8 @@ O recurso `cnpjaberto://guide` descreve autenticação, planos, cotas e interpre
 O extra MCP mantém a linha compatível `mcp>=1.28,<2`, conforme a [orientação oficial para v1](https://github.com/modelcontextprotocol/python-sdk/tree/v1.x). O SDK HTTP continua utilizável sem esse extra.
 
 ## Redes sociais e outras consultas
+
+Pergunte “Quais são as redes sociais do Magazine Luiza?”. A IA pode identificar a empresa e mostrar no chat, por exemplo, Instagram @magazineluiza e Facebook https://facebook.com/magazineluiza. O primeiro bloco de texto do MCP lista os endereços por CNPJ. O JSON completo continua em `structuredContent` e em um bloco de texto para o assistente.
 
 - Para buscar por nome, comece com `search_companies`. Confirme a empresa e o estabelecimento antes de chamar `company_social_links`. A resposta contém `social_links`, `social_evidence` e `logo_url`. Uma lista vazia indica que a base não tem links para aquele CNPJ. Preserve a fonte e a data. A presença de um link não garante que esteja ativo ou seja oficial.
 - `company_social_links_batch` é uma consulta Pro para 1 a 200 CNPJs. A API agrupa repetidos. Use `enrichment_status` para diferenciar CNPJ ausente, cadastro ainda sem enriquecimento e consulta sem links.

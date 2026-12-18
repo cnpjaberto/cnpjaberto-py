@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import re
 from contextlib import asynccontextmanager
 from functools import partial, wraps
 from typing import Annotated, Any, Callable
@@ -12,7 +13,7 @@ try:
     import anyio
     from mcp.server.fastmcp import FastMCP
     from mcp.server.fastmcp.exceptions import ToolError
-    from mcp.types import ToolAnnotations
+    from mcp.types import Annotations, TextContent, ToolAnnotations
     from pydantic import Field
 except ImportError as e:  # pragma: no cover
     raise SystemExit(
@@ -96,6 +97,42 @@ _PARAMETERS = {
 }
 
 
+def _social_answer(name: str, data: dict) -> str | None:
+    rows = [data] if name == "company_social_links" else data.get("results")
+    if not isinstance(rows, list) or not rows:
+        return None
+    companies = []
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("social_links"), list):
+            return None
+        lines = []
+        if row.get("cnpj"):
+            lines.append(
+                " · ".join(filter(None, (row.get("company_name"), row["cnpj"])))
+            )
+        for link in row["social_links"]:
+            url = link.get("url") if isinstance(link, dict) else None
+            if not isinstance(url, str) or not re.fullmatch(r"https://\S+", url):
+                return None
+            handle = re.fullmatch(r"https://instagram\.com/([a-zA-Z0-9._]+)/?", url)
+            label = link.get("label") or link.get("network") or "Perfil"
+            if handle:
+                label += " @" + handle[1]
+            lines.append(f"{label} — {url}")
+        if not row["social_links"]:
+            lines.append(
+                {
+                    "not_found": "CNPJ não encontrado.",
+                    "not_enriched": "Dados de redes sociais ainda não coletados.",
+                }.get(
+                    row.get("enrichment_status"),
+                    "Nenhum perfil cadastrado para este CNPJ.",
+                )
+            )
+        companies.append("\n".join(lines))
+    return "\n\n".join(companies)
+
+
 class _Server(FastMCP):
     async def call_tool(self, name: str, arguments: dict[str, Any]):
         name = _LEGACY_NAMES.get(name, name)
@@ -104,14 +141,28 @@ class _Server(FastMCP):
             if previous in arguments and public not in arguments:
                 arguments = dict(arguments)
                 arguments[public] = arguments.pop(previous)
-        return await super().call_tool(name, arguments)
+        result = await super().call_tool(name, arguments)
+        # Preserve FastMCP's original JSON and evidence alongside the chat answer.
+        if name in {
+            "company_social_links",
+            "company_social_links_batch",
+        } and isinstance(result, tuple):
+            content, data = result
+            answer = _social_answer(name, data)
+            if answer:
+                for block in content:
+                    block.annotations = Annotations(audience=["assistant"])
+                return [TextContent(type="text", text=answer), *content], data
+        return result
 
 
 INSTRUCTIONS = """Dados do CNPJ Aberto via X-API-Key. Configure CNPJABERTO_API_KEY.
 CNPJ completo: 14 caracteres, numéricos ou alfanuméricos, com ou sem máscara.
 lookup_cnpj retorna apenas o estabelecimento solicitado; use list_filiais para os demais.
-Para redes sociais, identifique a empresa pelo nome com search_companies e use
-company_social_links no CNPJ correto. Não invente perfis nem presuma links ativos.
+Responda ao pedido diretamente no chat, sem exigir que o usuário abra a ficha.
+Para redes sociais, resolva o nome com search_companies, consulte company_social_links
+pelo CNPJ correto e liste cada rede com a URL retornada e o @ quando disponível.
+Só peça esclarecimento se houver ambiguidade. Não invente perfis nem presuma que sejam oficiais ou ativos.
 search_companies exige 4 caracteres. Use search_municipalities e search_cnaes
 para resolver códigos antes de advanced_search, leads e companies_by_city.
 PRO: endereço/contato compartilhado, participações, grupo empresarial, árvore de

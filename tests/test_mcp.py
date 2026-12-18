@@ -1,3 +1,4 @@
+import json
 import sys
 import threading
 from pathlib import Path
@@ -150,6 +151,89 @@ async def test_http_work_does_not_block_protocol_thread():
             "search_companies", {"query": "banco"}
         )
         assert result
+
+
+async def test_social_replies_list_profiles_per_company_and_keep_json(sdk, httpx_mock):
+    company = {
+        "cnpj": "00000000000191",
+        "company_name": "Exemplo",
+        "social_links": [
+            {
+                "network": "instagram",
+                "label": "Instagram",
+                "url": "https://instagram.com/exemplo.br",
+            },
+            {
+                "network": "facebook",
+                "label": "Facebook",
+                "url": "https://facebook.com/exemplo",
+            },
+            {
+                "network": "facebook",
+                "label": "Facebook",
+                "url": "https://facebook.com/profile.php?id=123",
+            },
+        ],
+        "social_evidence": [{"association": "unknown", "reachability": "not_verified"}],
+    }
+    expected = "\n".join(
+        [
+            "Exemplo · 00000000000191",
+            "Instagram @exemplo.br — https://instagram.com/exemplo.br",
+            "Facebook — https://facebook.com/exemplo",
+            "Facebook — https://facebook.com/profile.php?id=123",
+        ]
+    )
+    rows = [
+        {**company, "enrichment_status": "available"},
+        {
+            "cnpj": "47960950000121",
+            "social_links": [],
+            "enrichment_status": "not_enriched",
+        },
+        {
+            "cnpj": "33000167000101",
+            "social_links": [],
+            "enrichment_status": "not_found",
+        },
+    ]
+    empty = {
+        "social_links": [],
+        "social_contact_status": "missing",
+        "social_evidence": [],
+    }
+    for data in (company, {"results": rows}, empty):
+        httpx_mock.add_response(json=data)
+    server = build_server(client=sdk)
+    async with create_connected_server_and_client_session(
+        server._mcp_server
+    ) as session:
+        single = await session.call_tool(
+            "company_social_links", {"cnpj": company["cnpj"]}
+        )
+        batch = await session.call_tool(
+            "company_social_links_batch", {"cnpjs": [row["cnpj"] for row in rows]}
+        )
+        missing = await session.call_tool(
+            "company_social_links", {"cnpj": company["cnpj"]}
+        )
+        assert single.content[0].text == expected
+        assert batch.content[0].text == "\n\n".join(
+            [
+                expected,
+                "47960950000121\nDados de redes sociais ainda não coletados.",
+                "33000167000101\nCNPJ não encontrado.",
+            ]
+        )
+        assert missing.content[0].text == "Nenhum perfil cadastrado para este CNPJ."
+        for result, data in [
+            (single, company),
+            (batch, {"results": rows}),
+            (missing, empty),
+        ]:
+            assert result.structuredContent == data
+            assert result.content[1].annotations.audience == ["assistant"]
+            assert json.loads(result.content[1].text) == data
 
 
 async def test_social_links_and_catalog_through_protocol(sdk, httpx_mock):

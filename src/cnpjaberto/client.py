@@ -184,14 +184,14 @@ class Client:
 
     def company_social_links(self, cnpj: str) -> dict[str, Any]:
         """Redes sociais, WhatsApp e logo do estabelecimento por CNPJ completo.
-        Use search_companies para resolver nomes. Cite somente social_links e preserve
-        social_evidence. Lista vazia indica falta de dados. Não presuma perfil oficial ou link ativo.
+        Use search_companies para resolver nomes. Mostre cada rede com a URL completa
+        de social_links no chat. Preserve social_evidence. Lista vazia indica falta de dados. Não presuma perfil oficial ou link ativo.
         """
         return self._get(f"/api/cnpj/{_normalize_cnpj(cnpj)}/presenca-digital")
 
     def company_social_links_batch(self, cnpjs: list[str]) -> dict[str, Any]:
         """PRO: redes sociais e logos de 1 a 200 CNPJs completos em lote.
-        Preserve enrichment_status e social_evidence. O resultado agrupa CNPJs repetidos.
+        Liste as URLs de social_links por CNPJ no chat. Preserve enrichment_status e social_evidence. O resultado agrupa CNPJs repetidos.
         """
         _range("quantidade de CNPJs", len(cnpjs), 1, 200)
         return self._request(
