@@ -128,7 +128,7 @@
 <body>
   <div class="wrap">
     <header>
-      <span class="badge">Python · MCP · v0.2.0</span>
+      <span class="badge">Python · MCP · v0.3.0</span>
       <h1>cnpjaberto</h1>
       <p class="lede">
         SDK em Python e servidor <strong>Model Context Protocol</strong> para o
@@ -144,13 +144,13 @@
       </div>
     </header>
 
-    <h2 id="mcp">Use no Claude Desktop em 60 segundos</h2>
+    <h2 id="mcp">Conecte ao Claude Desktop</h2>
 
     <div class="step">
       <div class="step-num">1</div>
       <div class="step-body">
-        <h3>Instale o pacote</h3>
-        <pre><code>pip install 'cnpjaberto[mcp]'</code></pre>
+        <h3>Use o uv para baixar o MCP do GitHub</h3>
+        <p>Instale o <a href="https://docs.astral.sh/uv/">uv</a>. O uvx busca o servidor no branch main do GitHub.</p>
       </div>
     </div>
 
@@ -165,9 +165,16 @@
 <pre><code>{
   "mcpServers": {
     "cnpjaberto": {
-      "command": "cnpjaberto-mcp",
+      "command": "uvx",
+      "args": [
+        "--refresh-package",
+        "cnpjaberto",
+        "--from",
+        "cnpjaberto[mcp] @ https://github.com/cnpjaberto/cnpjaberto-py/archive/refs/heads/main.zip",
+        "cnpjaberto-mcp"
+      ],
       "env": {
-        "CNPJABERTO_API_KEY": "sua_chave_aqui"
+        "CNPJABERTO_API_KEY": "SUA_CHAVE_AQUI"
       }
     }
   }
@@ -184,6 +191,7 @@
       <div class="step-body">
         <h3>Reinicie o Claude e pergunte qualquer coisa</h3>
         <div class="prompts">
+          <div class="prompt">Quais são as redes sociais do Banco do Brasil? Inclua os links da ficha do CNPJ 00.000.000/0001-91.</div>
           <div class="prompt">"Consulta o CNPJ 18.236.120/0001-58 e me diz quando foi fundado e qual o CNAE principal."</div>
           <div class="prompt">"Quantas empresas brasileiras abriram em 2024 vs 2023? Quais estados mais cresceram?"</div>
           <div class="prompt">"Acha toda empresa ativa onde 'Maria Silva' aparece como sócia, agrupando por estado."</div>
@@ -196,6 +204,20 @@
     <table>
       <thead><tr><th>Tool</th><th>O que faz</th></tr></thead>
       <tbody>
+        <tr><td><code>identify_companies</code></td><td>Conferir a razão social de uma ou duas empresas pela raiz ou pelo CNPJ.</td></tr>
+        <tr><td><code>company_social_links</code></td><td>Consultar redes sociais, WhatsApp, logo e fontes dos links cadastrados.</td></tr>
+        <tr><td><code>company_social_links_batch</code></td><td>PRO · Consultar redes sociais e logos de até 200 CNPJs por vez.</td></tr>
+        <tr><td><code>company_history_summary</code></td><td>Ver contagens de alterações e a cobertura entre edições.</td></tr>
+        <tr><td><code>company_history</code></td><td>PRO · Consultar alterações de nome e quadro societário com e-mail confirmado.</td></tr>
+        <tr><td><code>company_pep</code></td><td>Conferir possíveis correspondências com o cadastro de pessoas expostas politicamente.</td></tr>
+        <tr><td><code>list_cnaes</code></td><td>Listar códigos CNAE.</td></tr>
+        <tr><td><code>cnae_hub_summary</code></td><td>Ver a distribuição dos CNAEs por seção.</td></tr>
+        <tr><td><code>panorama_statistics</code></td><td>Consultar estatísticas nacionais com ou sem MEIs.</td></tr>
+        <tr><td><code>judicial_recovery</code></td><td>Ver menções a recuperação judicial na razão social por edição.</td></tr>
+        <tr><td><code>judicial_recovery_csv</code></td><td>Obter em CSV as mudanças de menção a recuperação judicial.</td></tr>
+        <tr><td><code>stock_tickers</code></td><td>Listar códigos de negociação e tipos de ativo.</td></tr>
+        <tr><td><code>stock_financials</code></td><td>Consultar receita e lucro nos demonstrativos anuais e trimestrais.</td></tr>
+        <tr><td><code>fund_cnpjs</code></td><td>Listar CNPJs de fundos ativos por classe.</td></tr>
         <tr><td><code>lookup_cnpj</code></td><td>Consulta CNPJ completo (14 caracteres, numérico ou alfanumérico). Com API key, estabelecimentos contém apenas o estabelecimento solicitado. Use filiais para paginar os demais. Sócios e demais campos são preservados.</td></tr>
         <tr><td><code>list_filiais</code></td><td>Filiais por CNPJ completo; filtro UF e busca textual q. Página/tamanho: 1–200.</td></tr>
         <tr><td><code>companies_by_owner</code></td><td>Empresas onde a pessoa aparece como sócia. ``cpf`` em dígitos (parcial é aceito) ajuda a desambiguar homônimos; ``exclude`` remove um ``cnpj_basico`` específico do resultado.</td></tr>
@@ -204,25 +226,25 @@
         <tr><td><code>cnae_stats</code></td><td>Estatísticas agregadas de um CNAE (contagem, top UFs, etc.).</td></tr>
         <tr><td><code>panorama_overview</code></td><td>Panorama nacional: totais, top UFs, top CNAEs, faixas de capital.</td></tr>
         <tr><td><code>panorama_year</code></td><td>Recorte anual: aberturas, fechamentos, série mensal, top CNAEs e UFs.</td></tr>
-        <tr><td><code>owner_summary</code></td><td>Resumo das empresas de um sócio; CPF parcial ajuda a desambiguar homônimos.</td></tr>
-        <tr><td><code>owner_summaries</code></td><td>Resumo em lote de até 10.000 sócios (nome e cpf opcional). A ordem dos resultados corresponde à ordem de items. Consulta sem escrita.</td></tr>
+        <tr><td><code>owner_companies_summary</code></td><td>Resumo das empresas de um sócio; CPF parcial ajuda a desambiguar homônimos.</td></tr>
+        <tr><td><code>owner_summaries_batch</code></td><td>Resumo em lote de até 10.000 sócios (nome e cpf opcional). A ordem dos resultados corresponde à ordem de items. Consulta sem escrita.</td></tr>
         <tr><td><code>participations</code></td><td>PRO: empresas que têm este CNPJ como sócio pessoa jurídica.</td></tr>
         <tr><td><code>cnae_catalog</code></td><td>Catálogo CNAE; secao opcional A–U. Sem seção, retorna todo o catálogo.</td></tr>
         <tr><td><code>control_tree</code></td><td>PRO: árvore de controle societário da empresa.</td></tr>
         <tr><td><code>common_owners</code></td><td>PRO: cruza sócios de 2 ou mais raízes distintas. modo: intersecao ou sobreposicao; min_empresas: 2–50.</td></tr>
-        <tr><td><code>advanced_search</code></td><td>Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Contato/endereço exato e filtros com_email/com_telefone exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial.</td></tr>
+        <tr><td><code>advanced_search</code></td><td>Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Contatos e resultados após o 20º exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial.</td></tr>
         <tr><td><code>competitors</code></td><td>Até 8 concorrentes da empresa; o backend não aceita parâmetro limit.</td></tr>
         <tr><td><code>person_profile</code></td><td>Raio-X da pessoa por nome e CPF parcial. Free retorna prévia; PRO retorna análise completa. Preserve os indicadores de bloqueio da resposta.</td></tr>
         <tr><td><code>search_owners</code></td><td>Busca sócios por nome ou CPF/CNPJ. Exige nome ou documento; refine nomes amplos com sobrenome ou cidade. faixa_etaria aceita códigos 1–9 separados por vírgula.</td></tr>
-        <tr><td><code>owner_suggestions</code></td><td>Sugestões de sócios e MEI/EI por nome (mínimo 3 caracteres).</td></tr>
-        <tr><td><code>leads</code></td><td>Prospecção por UF e município obrigatórios. Resolva municipio_codigo com search_municipalities. Free mascara contatos (contact_gated); PRO libera contato. Não trate valores mascarados como contatos reais. Datas de abertura em YYYY-MM-DD.</td></tr>
+        <tr><td><code>autocomplete_owners</code></td><td>Sugestões de sócios e MEI/EI por nome (mínimo 3 caracteres).</td></tr>
+        <tr><td><code>leads</code></td><td>Prospecção por UF com município ou CNAE, redes sociais, filiais, idade e datas de abertura.</td></tr>
         <tr><td><code>search_cnaes</code></td><td>Busca código ou descrição CNAE; retorna lista de código e descrição.</td></tr>
         <tr><td><code>search_municipalities</code></td><td>Busca nome de município, opcionalmente por UF. Retorna códigos para leads e advanced_search.</td></tr>
-        <tr><td><code>municipalities</code></td><td>Municípios de uma UF com códigos e descrições; retorna lista.</td></tr>
+        <tr><td><code>municipalities_by_uf</code></td><td>Municípios de uma UF com códigos e descrições; retorna lista.</td></tr>
         <tr><td><code>companies_by_city</code></td><td>PRO: empresas do município (código), com busca por nome, logradouro e bairro.</td></tr>
-        <tr><td><code>service_catalog</code></td><td>Catálogo de serviços com slugs para search_services.</td></tr>
+        <tr><td><code>services_catalog</code></td><td>Catálogo de serviços com slugs para search_services.</td></tr>
         <tr><td><code>search_services</code></td><td>Empresas por slug de serviço, UF e código de município. sem_mei exclui MEIs.</td></tr>
-        <tr><td><code>business_group</code></td><td>PRO: mapa do grupo empresarial por vínculos societários. Mapas amplos podem retornar 503.</td></tr>
+        <tr><td><code>corporate_group</code></td><td>PRO: mapa do grupo empresarial por vínculos societários. Mapas amplos podem retornar 503.</td></tr>
         <tr><td><code>red_flags</code></td><td>Indicadores cadastrais de atenção da empresa. São sinais para análise, não prova de irregularidade.</td></tr>
         <tr><td><code>ownership_network</code></td><td>Rede societária por nome ou CPF. Use cpf parcial para reduzir homônimos; refine buscas amplas.</td></tr>
         <tr><td><code>compliance_summary</code></td><td>Resumo de sanções diretas e dívida ativa da própria pessoa jurídica; sem PEP de sócios.</td></tr>
@@ -230,7 +252,7 @@
         <tr><td><code>active_debt</code></td><td>Dívida ativa PGFN. encontrado=false é resultado válido, não erro 404.</td></tr>
         <tr><td><code>panorama_catalog</code></td><td>Catálogo de períodos e edições publicados; use antes de solicitar relatórios.</td></tr>
         <tr><td><code>panorama_report</code></td><td>Relatório publicado por período, UF (BR por padrão), recorte, tema e edição. Consulte panorama_catalog para valores disponíveis.</td></tr>
-        <tr><td><code>panorama_csv</code></td><td>CSV do relatório publicado; retorna texto, não JSON. tabela padrão cnaes. Consulte panorama_catalog para períodos e recortes disponíveis.</td></tr>
+        <tr><td><code>panorama_report_csv</code></td><td>CSV do relatório publicado; retorna texto, não JSON. tabela padrão cnaes. Consulte panorama_catalog para períodos e recortes disponíveis.</td></tr>
         <tr><td><code>panorama_revisions</code></td><td>Revisões publicadas de um período do panorama.</td></tr>
         <tr><td><code>panorama_alphanumeric</code></td><td>Painel de CNPJs alfanuméricos: totais e série mensal do ano solicitado.</td></tr>
         <tr><td><code>stock_catalog</code></td><td>Catálogo B3; tipo opcional ACAO, FII, BDR, UNT ou ETF.</td></tr>
@@ -255,7 +277,7 @@ with Client() as cnpj:                           # lê CNPJABERTO_API_KEY do amb
     snap = cnpj.panorama_year(2024)
     print(f"{snap['abertas']:,} abertas, {snap['fechadas']:,} fechadas em 2024")</code></pre>
 
-    <p>A versão 0.2.0 oferece 44 ferramentas e acesso aos endpoints PRO com a chave da conta.
+    <p>A versão 0.3.0 oferece 58 ferramentas e acesso aos endpoints PRO com a chave da conta.
     Leads e Raio-X podem retornar prévias no Free. Exportações privadas e gestão da chave
     ainda dependem da sessão web e não são expostas pelo MCP.
     Veja contratos, limites e migração no

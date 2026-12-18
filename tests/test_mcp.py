@@ -11,7 +11,7 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.shared.memory import create_connected_server_and_client_session
 from test_endpoints import CASES
 
-from cnpjaberto import Client
+from cnpjaberto import Client, __version__
 from cnpjaberto.mcp import TOOLS, build_server
 
 
@@ -19,7 +19,7 @@ async def test_tool_discovery_and_schemas(sdk):
     server = build_server(client=sdk)
     tools = {t.name: t for t in await server.list_tools()}
     assert set(tools) == set(TOOLS) | {"search_companies"}
-    assert len(tools) == 44
+    assert len(tools) == 58
     assert set(TOOLS.values()) | {"search"} == {case[0] for case in CASES}
     for tool in tools.values():
         assert tool.description
@@ -30,12 +30,15 @@ async def test_tool_discovery_and_schemas(sdk):
     assert tools["search_companies"].inputSchema["required"] == ["query"]
     assert "exclude" in tools["companies_by_contact"].inputSchema["properties"]
     assert "q" in tools["list_filiais"].inputSchema["properties"]
-    assert tools["leads"].inputSchema["required"] == ["uf", "municipio_codigo"]
+    assert tools["leads"].inputSchema["required"] == ["uf"]
     assert (
         tools["common_owners"].inputSchema["properties"]["cnpjs"]["items"]["type"]
         == "string"
     )
     assert "PRO" in tools["compliance_dossier"].description
+    assert tools["panorama_alphanumeric"].inputSchema["required"] == ["year"]
+    assert tools["owner_companies_summary"].inputSchema["required"] == ["name"]
+    assert "rede_social" in tools["leads"].inputSchema["properties"]
 
 
 @pytest.mark.parametrize("method,kwargs,path,payload", CASES, ids=[c[0] for c in CASES])
@@ -51,6 +54,10 @@ async def test_every_tool_dispatches_with_valid_output(
     )
     if method == "search":
         kwargs = {"query": kwargs["q"]}
+    if method == "owner_summary":
+        kwargs = {"name": kwargs["nome"]}
+    if method == "panorama_alphanumeric":
+        kwargs = {"year": kwargs["ano"]}
     result = await build_server(client=sdk).call_tool(name, kwargs)
     assert result
     assert httpx_mock.get_request().url.path == path
@@ -66,7 +73,7 @@ async def test_protocol_error_result_and_guide(sdk, httpx_mock):
         server._mcp_server
     ) as session:
         listed = await session.list_tools()
-        assert len(listed.tools) == 44
+        assert len(listed.tools) == 58
         result = await session.call_tool(
             "compliance_dossier", {"cnpj": "18236120000158"}
         )
@@ -126,7 +133,8 @@ async def test_stdio_handshake(console_script):
             async with ClientSession(read, write) as session:
                 initialized = await session.initialize()
                 assert initialized.serverInfo.name == "cnpjaberto"
-                assert len((await session.list_tools()).tools) == 44
+                assert initialized.serverInfo.version == __version__
+                assert len((await session.list_tools()).tools) == 58
 
 
 async def test_http_work_does_not_block_protocol_thread():
@@ -142,3 +150,75 @@ async def test_http_work_does_not_block_protocol_thread():
             "search_companies", {"query": "banco"}
         )
         assert result
+
+
+async def test_social_links_and_catalog_through_protocol(sdk, httpx_mock):
+    payload = {
+        "social_links": [{"network": "x", "url": "https://x.com/example"}],
+        "social_evidence": [{"reachability": "not_verified", "association": "unknown"}],
+    }
+    httpx_mock.add_response(json=payload)
+    httpx_mock.add_response(
+        json={
+            "items": [
+                {"denominacao": "Alpha"},
+                {"denominacao": "Beta"},
+                {"denominacao": "ALPHA 2"},
+            ]
+        }
+    )
+    server = build_server(client=sdk)
+    async with create_connected_server_and_client_session(
+        server._mcp_server
+    ) as session:
+        result = await session.call_tool(
+            "company_social_links", {"cnpj": "12.abc.345/01de-35"}
+        )
+        assert not result.isError
+        assert result.structuredContent == payload
+        result = await session.call_tool(
+            "fund_catalog", {"tipo": "fii", "q": "alpha", "page": 2, "per_page": 1}
+        )
+        assert not result.isError
+        assert result.structuredContent == {
+            "items": [{"denominacao": "ALPHA 2"}],
+            "page": 2,
+            "per_page": 1,
+            "total": 2,
+        }
+    first, second = httpx_mock.get_requests()
+    assert first.url.path == "/api/cnpj/12ABC34501DE35/presenca-digital"
+    assert dict(second.url.params) == {"situacao": "Em Funcionamento Normal"}
+
+
+@pytest.mark.parametrize(
+    "name,kwargs,path",
+    [
+        ("owner_summary", {"nome": "Maria"}, "/api/socio/empresas-resumo"),
+        (
+            "business_group",
+            {"cnpj": "00000000000191"},
+            "/api/intelligence/grupo/00000000000191",
+        ),
+        ("panorama_alphanumeric", {"ano": 2025}, "/api/panorama/alfanumericos/2025"),
+    ],
+)
+async def test_legacy_tools(sdk, httpx_mock, name, kwargs, path):
+    httpx_mock.add_response(json={"result": "ok"})
+    server = build_server(client=sdk)
+    async with create_connected_server_and_client_session(
+        server._mcp_server
+    ) as session:
+        result = await session.call_tool(name, kwargs)
+        assert not result.isError
+    assert httpx_mock.get_request().url.path == path
+
+
+async def test_redact_key_from_reflected_error(sdk, httpx_mock):
+    httpx_mock.add_response(status_code=403, json={"detail": "Access denied test-key"})
+    with pytest.raises(ToolError) as caught:
+        await build_server(client=sdk).call_tool(
+            "company_social_links_batch", {"cnpjs": ["00000000000191"]}
+        )
+    assert "test-key" not in str(caught.value)
+    assert "403" in str(caught.value)

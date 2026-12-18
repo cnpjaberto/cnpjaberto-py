@@ -1,4 +1,4 @@
-"""Wire contracts reviewed against cnpj backend at 50b17005 (2026-10-04)."""
+"""Wire contracts for data queries supported with an API key."""
 
 import pytest
 
@@ -6,6 +6,65 @@ CNPJ = "18236120000158"
 
 # Expected paths and response kinds come from the backend route declarations.
 CASES = [
+    (
+        "identify_companies",
+        {"cnpjs": ["00000000", CNPJ]},
+        "/api/pro-preview/companies",
+        {"results": []},
+    ),
+    (
+        "company_social_links",
+        {"cnpj": CNPJ},
+        f"/api/cnpj/{CNPJ}/presenca-digital",
+        {"social_links": [], "social_evidence": []},
+    ),
+    (
+        "company_social_links_batch",
+        {"cnpjs": [CNPJ]},
+        "/api/presenca-digital/lote",
+        {"results": []},
+    ),
+    (
+        "company_history_summary",
+        {"cnpj": CNPJ},
+        f"/api/cnpj/{CNPJ}/historico/resumo",
+        {"coverage": []},
+    ),
+    (
+        "company_history",
+        {"cnpj": CNPJ, "kind": "nomes", "cursor": "cursor_1"},
+        f"/api/cnpj/{CNPJ}/historico",
+        {"events": [], "next_cursor": None},
+    ),
+    (
+        "company_pep",
+        {"cnpj": CNPJ},
+        f"/api/compliance/pep/{CNPJ}",
+        {"disponivel": False, "socios": []},
+    ),
+    ("list_cnaes", {}, "/api/cnaes", {"codigos": []}),
+    ("cnae_hub_summary", {}, "/api/cnaes/hub-summary", {}),
+    (
+        "stock_financials",
+        {"cnpj": CNPJ},
+        f"/api/bolsa/financials/{CNPJ}",
+        {"items": [], "tickers": []},
+    ),
+    ("stock_tickers", {}, "/api/bolsa/tickers-list", {"tickers": []}),
+    ("fund_cnpjs", {"tipo": "FII"}, "/api/fundos/cnpjs-list", {"cnpjs": []}),
+    ("panorama_statistics", {"sem_mei": True}, "/api/panorama/statistics", {}),
+    (
+        "judicial_recovery",
+        {"edicao": "0123456789abcdef"},
+        "/api/panorama/recuperacao-judicial",
+        {"meses": []},
+    ),
+    (
+        "judicial_recovery_csv",
+        {},
+        "/api/panorama/recuperacao-judicial",
+        "ano,entradas\n2025,1\n",
+    ),
     ("lookup", {"cnpj": CNPJ}, f"/api/cnpj/{CNPJ}", {}),
     ("filiais", {"cnpj": CNPJ}, f"/api/cnpj/{CNPJ}/filiais", {}),
     ("search", {"q": "banco"}, "/api/search", {"results": []}),
@@ -37,7 +96,7 @@ CASES = [
     ("common_owners", {"cnpjs": [CNPJ, "00000000"]}, "/api/socios-comum", {}),
     (
         "advanced_search",
-        {"uf": "SP", "mei": False},
+        {"uf": "SP", "cnpj_parcial": "*236.120*"},
         "/api/busca-avancada",
         {"results": []},
     ),
@@ -48,7 +107,12 @@ CASES = [
         "/api/pessoa/raio-x",
         {"locked": True, "preview": True},
     ),
-    ("search_owners", {"nome": "Maria Silva"}, "/api/socios/busca", {"results": []}),
+    (
+        "search_owners",
+        {"nome": "Maria Silva", "uf": "SP"},
+        "/api/socios/busca",
+        {"results": []},
+    ),
     ("owner_suggestions", {"q": "Maria"}, "/api/socios/autocomplete", {"results": []}),
     (
         "leads",
@@ -57,6 +121,10 @@ CASES = [
             "municipio_codigo": "7107",
             "data_abertura_min": "2026-01-01",
             "com_email": True,
+            "rede_social": "instagram,linkedin",
+            "establishment_scope": "branches",
+            "activity_scope": "any",
+            "exclude_worked": True,
         },
         "/api/leads",
         {"results": [{"email": "pro@upgrade.com", "contact_gated": True}]},
@@ -86,6 +154,7 @@ CASES = [
         "search_services",
         {
             "servico": "encanador",
+            "q": "Centro",
             "uf": "SP",
             "municipio_codigo": "7107",
             "sem_mei": True,
@@ -132,7 +201,7 @@ CASES = [
         "panorama_revisions",
         {"periodo": "2025"},
         "/api/panorama/report/2025/revisions",
-        {},
+        [],
     ),
     ("panorama_alphanumeric", {"ano": 2026}, "/api/panorama/alfanumericos/2026", {}),
     ("stock_catalog", {"tipo": "ACAO"}, "/api/bolsa/catalog", {"items": []}),
@@ -170,10 +239,18 @@ def test_endpoint_contract(sdk, httpx_mock, method, kwargs, path, payload):
     assert getattr(sdk, method)(**kwargs) == payload
     request = httpx_mock.get_request()
     assert request.url.path == path
-    assert request.method == ("POST" if method == "owner_summaries" else "GET")
+    if method in {"owner_summaries", "company_social_links_batch"}:
+        assert request.method == "POST"
+        return
+    assert request.method == "GET"
+    if method == "identify_companies":
+        assert request.url.params["cnpjs"] == "00000000," + CNPJ
+        return
+    if method == "judicial_recovery_csv":
+        assert request.url.params["formato"] == "csv"
     # Supplied query values must survive encoding (including booleans and lists).
     for key, value in kwargs.items():
-        if method == "owner_summaries" or key == "cnpj" or str(value) in path:
+        if key == "cnpj" or str(value) in path:
             continue
         wire_key = "nome" if key == "name" else key
         expected = str(value).lower() if isinstance(value, bool) else str(value)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any
+from typing import Any, Literal, get_args
 from urllib.parse import quote
 
 import httpx
@@ -11,6 +11,20 @@ from cnpjaberto._version import __version__
 
 DEFAULT_BASE_URL = "https://cnpjaberto.com.br"
 DEFAULT_TIMEOUT = 30.0
+NETWORKS = {
+    "any",
+    "instagram",
+    "facebook",
+    "linkedin",
+    "x",
+    "youtube",
+    "tiktok",
+    "whatsapp",
+    "telegram",
+    "pinterest",
+    "threads",
+}
+HistoryKind = Literal["all", "socios", "nomes", "razao_social", "nome_fantasia"]
 
 
 class CnpjAbertoError(Exception):
@@ -160,6 +174,54 @@ class Client:
         """
         return self._get(f"/api/cnpj/{_normalize_cnpj(cnpj)}")
 
+    def identify_companies(self, cnpjs: list[str]) -> dict[str, Any]:
+        """Identifica a razão social de uma ou duas empresas pela raiz ou CNPJ completo."""
+        _range("quantidade de CNPJs", len(cnpjs), 1, 2)
+        ids = [_normalize_cnpj_prefix(c) for c in cnpjs]
+        if any(len(value) == 12 for value in ids):
+            raise ValueError("Use a raiz de 8 ou o CNPJ de 14 caracteres")
+        return self._get("/api/pro-preview/companies", params={"cnpjs": ",".join(ids)})
+
+    def company_social_links(self, cnpj: str) -> dict[str, Any]:
+        """Redes sociais, WhatsApp e logo do estabelecimento por CNPJ completo.
+        Use search_companies para resolver nomes. Cite somente social_links e preserve
+        social_evidence. Lista vazia indica falta de dados. Não presuma perfil oficial ou link ativo.
+        """
+        return self._get(f"/api/cnpj/{_normalize_cnpj(cnpj)}/presenca-digital")
+
+    def company_social_links_batch(self, cnpjs: list[str]) -> dict[str, Any]:
+        """PRO: redes sociais e logos de 1 a 200 CNPJs completos em lote.
+        Preserve enrichment_status e social_evidence. O resultado agrupa CNPJs repetidos.
+        """
+        _range("quantidade de CNPJs", len(cnpjs), 1, 200)
+        return self._request(
+            "POST",
+            "/api/presenca-digital/lote",
+            json={"cnpjs": [_normalize_cnpj(c) for c in cnpjs]},
+        )
+
+    def company_history_summary(self, cnpj: str) -> dict[str, Any]:
+        """Contagens de mudanças publicadas por categoria, edição e cobertura.
+        Zero não garante ausência de mudanças. Informe as lacunas de cobertura.
+        """
+        return self._get(f"/api/cnpj/{_normalize_cnpj(cnpj)}/historico/resumo")
+
+    def company_history(
+        self, cnpj: str, *, kind: HistoryKind = "all", cursor: str | None = None
+    ) -> dict[str, Any]:
+        """PRO com e-mail confirmado: alterações publicadas de nome e quadro societário.
+        Passe next_cursor na página seguinte. Preserve cobertura, edições e fontes.
+        Uma alteração pode ser correção e não comprova saída de sócio nem data jurídica.
+        """
+        if kind not in get_args(HistoryKind):
+            raise ValueError("Categoria de histórico inválida")
+        if cursor is not None and (not cursor.strip() or len(cursor) > 160):
+            raise ValueError("Cursor de histórico inválido")
+        return self._get(
+            f"/api/cnpj/{_normalize_cnpj(cnpj)}/historico",
+            params={"kind": kind, "cursor": cursor},
+        )
+
     def filiais(
         self,
         cnpj: str,
@@ -258,7 +320,39 @@ class Client:
 
     def cnae_stats(self, codigo: str) -> dict:
         """Estatísticas agregadas de um CNAE (contagem, top UFs, etc.)."""
-        return self._get(f"/api/cnae/{_segment(codigo)}/stats")
+        code = re.sub(r"[./-]", "", codigo)
+        if not re.fullmatch(r"[0-9]{7}", code):
+            raise ValueError("Informe um CNAE de 7 dígitos")
+        return self._get(f"/api/cnae/{code}/stats")
+
+    def list_cnaes(self) -> dict[str, Any]:
+        """Lista dos códigos CNAE da base."""
+        return self._get("/api/cnaes")
+
+    def cnae_hub_summary(self) -> dict[str, Any]:
+        """Seções do catálogo CNAE e contagens de atividades."""
+        return self._get("/api/cnaes/hub-summary")
+
+    def panorama_statistics(self, *, sem_mei: bool = False) -> dict[str, Any]:
+        """Estatísticas empresariais publicadas para o Brasil. sem_mei exclui optantes MEI."""
+        return self._get("/api/panorama/statistics", params={"sem_mei": sem_mei})
+
+    def judicial_recovery(self, *, edicao: str | None = None) -> dict[str, Any]:
+        """Inclusão e retirada da expressão recuperação judicial na razão social.
+        Preserve metodologia e edição. Não comprova datas judiciais ou recuperação bem-sucedida.
+        """
+        return self._get(
+            "/api/panorama/recuperacao-judicial", params={"edicao": _edition(edicao)}
+        )
+
+    def judicial_recovery_csv(self, *, edicao: str | None = None) -> str:
+        """CSV das mudanças da expressão recuperação judicial na razão social. Não equivale a decisões judiciais."""
+        return self._request(
+            "GET",
+            "/api/panorama/recuperacao-judicial",
+            params={"edicao": _edition(edicao), "formato": "csv"},
+            text=True,
+        )
 
     def panorama_overview(self, *, sem_mei: bool = False) -> dict:
         """Panorama nacional: totais, top UFs, top CNAEs, faixas de capital."""
@@ -292,7 +386,8 @@ class Client:
         """PRO: empresas que têm este CNPJ como sócio pessoa jurídica."""
         _range("limit", limit, 1, 100)
         return self._get(
-            f"/api/participacoes/{_normalize_cnpj(cnpj)}", params={"limit": limit}
+            f"/api/participacoes/{_normalize_cnpj_prefix(cnpj)}",
+            params={"limit": limit},
         )
 
     def cnae_catalog(self, *, secao: str | None = None) -> dict[str, Any]:
@@ -339,6 +434,7 @@ class Client:
         municipio_codigo: str | None = None,
         municipio_uf: str | None = None,
         nome_empresa: str | None = None,
+        cnpj_parcial: str | None = None,
         com_email: bool = False,
         com_telefone: bool = False,
         email: str | None = None,
@@ -348,7 +444,7 @@ class Client:
         page: int = 1,
         per_page: int = 20,
     ) -> dict[str, Any]:
-        """Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Contato/endereço exato e filtros com_email/com_telefone exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial.
+        """Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Filtros de contato e resultados além dos 20 primeiros exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial.
 
         uf: UF (até 5, separadas por vírgula; vazio = Brasil inteiro)
         cnae: Código CNAE (comma-separated para múltiplos)
@@ -360,16 +456,45 @@ class Client:
         municipio: (Legado) Nome da cidade (busca parcial). Prefira `municipio_codigo`.
         municipio_codigo: Código IBGE do município (4-7 dígitos). Quando presente, usado para filtro exato e ignora `municipio`.
         municipio_uf: UF do município (2 letras). Desambigua código quando há vários estados selecionados.
+        cnpj_parcial: 6–14 letras ou números da matriz. Pontuação literal e asteriscos apenas nas pontas.
         nome_empresa: Prefixo da razão social ou nome fantasia. Mínimo 4 caracteres.
         com_email: Apenas empresas com e-mail (exclusivo Pro)
         com_telefone: Apenas empresas com telefone (exclusivo Pro)
         email: Busca pelo e-mail exato publicado na RF (exclusivo Pro).
         telefone: Busca pelo telefone publicado na RF (exclusivo Pro). DDD é opcional — sem ele o número casa em qualquer DDD. Aceita máscara e DDI 55; o nono dígito de celular é ignorado, porque a RF grava o formato legado de 8 dígitos.
-        cep: CEP exato (8 dígitos, com ou sem máscara) do estabelecimento (exclusivo Pro). É o filtro que reproduz o card "empresas neste endereço" da ficha.
-        numero: Número do logradouro, refinando `cep` (exclusivo Pro). Ignorado sem `cep` — sozinho não é seletivo.
+        cep: CEP exato (8 dígitos, com ou sem máscara) do estabelecimento. É o filtro que reproduz o card "empresas neste endereço" da ficha.
+        numero: Número do logradouro, refinando `cep`. Ignorado sem `cep` — sozinho não é seletivo.
         """
         _range("page", page, 1, 50)
         _range("per_page", per_page, 1, 50)
+        if cnpj_parcial is not None:
+            part = re.sub(r"\s", "", cnpj_parcial).strip("*")
+            if (
+                len(cnpj_parcial) > 40
+                or not re.fullmatch(r"[a-zA-Z0-9./-]+", part)
+                or not 6 <= len(re.sub(r"[./-]", "", part)) <= 14
+            ):
+                raise ValueError(
+                    "Use de 6 a 14 caracteres e asteriscos apenas nas pontas"
+                )
+        if not any(
+            (
+                cnae,
+                municipio_codigo,
+                cnpj_parcial,
+                email,
+                telefone,
+                cep,
+                len((nome_empresa or "").strip()) >= 4,
+            )
+        ):
+            raise ValueError(
+                "Informe CNAE, município, CNPJ parcial, nome, CEP ou contato"
+            )
+        if mei is not None and not (municipio_codigo or (municipio and uf)):
+            raise ValueError("Para filtrar por MEI, selecione também uma cidade")
+        if numero and not cep:
+            raise ValueError("numero requer cep")
         return self._get(
             "/api/busca-avancada",
             params={
@@ -384,6 +509,7 @@ class Client:
                 "municipio_codigo": municipio_codigo,
                 "municipio_uf": municipio_uf,
                 "nome_empresa": nome_empresa,
+                "cnpj_parcial": cnpj_parcial,
                 "com_email": com_email,
                 "com_telefone": com_telefone,
                 "email": email,
@@ -413,6 +539,7 @@ class Client:
         nome: str | None = None,
         cpf: str | None = None,
         faixa_etaria: str | None = None,
+        uf: str | None = None,
         municipio: str | None = None,
         municipio_codigo: str | None = None,
         page: int = 1,
@@ -436,6 +563,7 @@ class Client:
                 "nome": nome,
                 "cpf": cpf,
                 "faixa_etaria": faixa_etaria,
+                "uf": uf.strip().upper() if uf else None,
                 "municipio": municipio,
                 "municipio_codigo": municipio_codigo,
                 "page": page,
@@ -454,8 +582,14 @@ class Client:
     def leads(
         self,
         uf: str,
-        municipio_codigo: str,
+        municipio_codigo: str | None = None,
         *,
+        rede_social: str | None = None,
+        establishment_scope: Literal[
+            "headquarters", "branches", "all"
+        ] = "headquarters",
+        activity_scope: Literal["primary", "any"] = "primary",
+        exclude_worked: bool = False,
         cnae: str | None = None,
         situacao: str | None = None,
         capital_min: float | None = None,
@@ -470,10 +604,12 @@ class Client:
         page: int = 1,
         per_page: int = 20,
     ) -> dict[str, Any]:
-        """Prospecção por UF e município obrigatórios. Resolva municipio_codigo com search_municipalities. Free mascara contatos (contact_gated); PRO libera contato. Não trate valores mascarados como contatos reais. Datas de abertura em YYYY-MM-DD.
+        """Prospecção por UF e município ou CNAE. Grátis: prévia de 1 empresa. PRO: contatos e exclude_worked.
+        rede_social aceita any ou redes separadas por vírgula (instagram, facebook, linkedin, x, youtube, tiktok, whatsapp, telegram, pinterest, threads).
+        Filiais (establishment_scope branches/all) e atividades secundárias (activity_scope any) exigem município.
 
         uf: UF (obrigatório, 2 letras)
-        municipio_codigo: Código do município (4-7 dígitos, ex.: '7107' para São Paulo/SP). Obrigatório.
+        municipio_codigo: Código do município (4-7 dígitos, ex.: '7107' para São Paulo/SP).
         cnae: CNAE (comma-separated para múltiplos)
         situacao: Situação cadastral
         capital_min: Capital mínimo
@@ -488,6 +624,28 @@ class Client:
         """
         _range("page", page, 1, 50)
         _range("per_page", per_page, 1, 50)
+        if not municipio_codigo and not cnae:
+            raise ValueError("Informe município ou CNAE além da UF")
+        if municipio_codigo is not None and not re.fullmatch(
+            r"[0-9]{4,7}", municipio_codigo
+        ):
+            raise ValueError("Código de município inválido")
+        if establishment_scope not in {
+            "headquarters",
+            "branches",
+            "all",
+        } or activity_scope not in {"primary", "any"}:
+            raise ValueError("Escopo inválido")
+        if not municipio_codigo and (
+            establishment_scope != "headquarters" or activity_scope != "primary"
+        ):
+            raise ValueError("Filiais e atividades secundárias exigem município")
+        if rede_social is not None:
+            rede_social = rede_social.strip().lower()
+            if len(rede_social) > 200 or any(
+                item.strip() not in NETWORKS for item in rede_social.split(",")
+            ):
+                raise ValueError("Rede social inválida")
         return self._get(
             "/api/leads",
             params={
@@ -501,6 +659,10 @@ class Client:
                 "idade_max": idade_max,
                 "data_abertura_min": data_abertura_min,
                 "data_abertura_max": data_abertura_max,
+                "rede_social": rede_social,
+                "establishment_scope": establishment_scope,
+                "activity_scope": activity_scope,
+                "exclude_worked": exclude_worked,
                 "com_email": com_email,
                 "com_telefone": com_telefone,
                 "porte": porte,
@@ -584,9 +746,11 @@ class Client:
         page: int = 1,
         per_page: int = 20,
         sem_mei: bool = False,
+        q: str | None = None,
     ) -> dict[str, Any]:
         """Empresas por slug de serviço, UF e código de município. sem_mei exclui MEIs.
 
+        q: Nome ou endereço, até 200 caracteres
         servico: Slug do serviço (ex.: encanador)
         uf: UF
         municipio_codigo: Código IBGE
@@ -594,10 +758,13 @@ class Client:
         """
         _range("page", page, 1, 50)
         _range("per_page", per_page, 1, 50)
+        if q is not None and len(q) > 200:
+            raise ValueError("q aceita até 200 caracteres")
         return self._get(
             "/api/servicos",
             params={
                 "servico": servico,
+                "q": q,
                 "uf": uf,
                 "municipio_codigo": municipio_codigo,
                 "page": page,
@@ -623,6 +790,12 @@ class Client:
         cpf: Dígitos do CPF/CNPJ do sócio (parcial); reduz homônimos no grafo
         """
         return self._get("/api/intelligence/rede", params={"q": q, "cpf": cpf})
+
+    def company_pep(self, cnpj: str) -> dict[str, Any]:
+        """Possíveis correspondências de sócios com o cadastro PEP por nome e CPF mascarado.
+        Preserve fonte e disponibilidade. Não conclua identidade ou irregularidade.
+        """
+        return self._get(f"/api/compliance/pep/{_normalize_cnpj(cnpj)}")
 
     def compliance_summary(self, cnpj: str) -> dict[str, Any]:
         """Resumo de sanções diretas e dívida ativa da própria pessoa jurídica; sem PEP de sócios."""
@@ -681,7 +854,7 @@ class Client:
             text=True,
         )
 
-    def panorama_revisions(self, periodo: str) -> dict[str, Any]:
+    def panorama_revisions(self, periodo: str) -> list[dict[str, Any]]:
         """Revisões publicadas de um período do panorama."""
         return self._get(
             f"/api/panorama/report/{_segment(periodo)}/revisions", params={}
@@ -691,16 +864,36 @@ class Client:
         """Painel de CNPJs alfanuméricos: totais e série mensal do ano solicitado."""
         return self._get(f"/api/panorama/alfanumericos/{int(ano)}", params={})
 
+    def stock_financials(self, cnpj: str) -> dict[str, Any]:
+        """Receita e lucro nos últimos DFP anual e ITR trimestral da companhia aberta.
+        Cite período, escopo e fonte. items vazio indica dados indisponíveis.
+        """
+        return self._get(f"/api/bolsa/financials/{_numeric_cnpj(cnpj)}")
+
+    def stock_tickers(self) -> dict[str, Any]:
+        """Lista compacta de códigos e tipos de ativos da B3."""
+        return self._get("/api/bolsa/tickers-list")
+
+    def fund_cnpjs(self, *, tipo: str | None = None) -> dict[str, Any]:
+        """CNPJs de fundos ativos na CVM. Filtre pela classe em tipo."""
+        return self._get(
+            "/api/fundos/cnpjs-list",
+            params={"tipo": _market_code(tipo) if tipo is not None else None},
+        )
+
     def stock_catalog(self, *, tipo: str | None = None) -> dict[str, Any]:
         """Catálogo B3; tipo opcional ACAO, FII, BDR, UNT ou ETF.
 
         tipo: Filtrar por tipo_valor: ACAO, FII, BDR, UNT, ETF
         """
-        return self._get("/api/bolsa/catalog", params={"tipo": tipo})
+        return self._get(
+            "/api/bolsa/catalog",
+            params={"tipo": _market_code(tipo) if tipo is not None else None},
+        )
 
     def stock_ticker(self, ticker: str) -> dict[str, Any]:
         """Detalhe de ticker B3, incluindo fundo para FII e tickers relacionados."""
-        return self._get(f"/api/bolsa/ticker/{_segment(ticker)}", params={})
+        return self._get(f"/api/bolsa/ticker/{_market_code(ticker)}", params={})
 
     def fund_catalog(
         self, tipo: str, *, situacao: str = "Em Funcionamento Normal"
@@ -710,7 +903,7 @@ class Client:
         situacao: Padrão: apenas ativos
         """
         return self._get(
-            f"/api/fundos/catalog/{_segment(tipo)}", params={"situacao": situacao}
+            f"/api/fundos/catalog/{_market_code(tipo)}", params={"situacao": situacao}
         )
 
     def fund(self, cnpj: str) -> dict[str, Any]:
@@ -758,6 +951,18 @@ class Client:
             "/api/socio/empresas-resumo/batch",
             json={"items": items, "exclude": exclude, "limit": limit},
         )
+
+
+def _edition(value: str | None) -> str | None:
+    if value is not None and not re.fullmatch(r"[0-9a-f]{16}", value):
+        raise ValueError("Edição inválida")
+    return value
+
+
+def _market_code(value: str) -> str:
+    if not re.fullmatch(r"[a-zA-Z0-9]{1,20}", value.strip()):
+        raise ValueError("Código de mercado inválido")
+    return value.strip().upper()
 
 
 def _safe_json(r: httpx.Response) -> Any:

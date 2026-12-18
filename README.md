@@ -1,12 +1,11 @@
 # cnpjaberto
 
-SDK Python e servidor **Model Context Protocol (MCP)** para o [CNPJ Aberto](https://cnpjaberto.com.br). A versão 0.2.0 oferece **44 ferramentas**: consulta cadastral, busca avançada, prospecção, vínculos societários, recursos PRO, compliance, panoramas publicados e catálogos B3/CVM.
+SDK Python e servidor **Model Context Protocol (MCP)** para o [CNPJ Aberto](https://cnpjaberto.com.br). A versão 0.3.0 oferece **58 ferramentas**: consulta cadastral, busca avançada, prospecção, vínculos societários, recursos PRO, compliance, panoramas publicados e catálogos B3/CVM.
 
-Python 3.10+. O SDK é síncrono; o servidor MCP executa as consultas em workers para não bloquear o protocolo.
+O [GitHub](https://github.com/cnpjaberto/cnpjaberto-py) é a fonte oficial. Use Python 3.10+. O SDK é síncrono; o servidor MCP executa as consultas em workers para não bloquear o protocolo.
 
 ```bash
-pip install cnpjaberto
-pip install 'cnpjaberto[mcp]'
+python -m pip install --upgrade "cnpjaberto[mcp] @ https://github.com/cnpjaberto/cnpjaberto-py/archive/refs/heads/main.zip"
 export CNPJABERTO_API_KEY=sua_chave_aqui
 ```
 
@@ -22,6 +21,8 @@ with Client() as cnpj:
     print(empresa["razao_social"])
     # Com API key, contém apenas o estabelecimento solicitado.
     print(empresa["estabelecimentos"])
+    canais = cnpj.company_social_links("00.000.000/0001-91")
+    print(canais["social_links"], canais["social_evidence"])
 
     filiais = cnpj.filiais("18236120000158", uf="SP", q="centro", per_page=200)
     busca = cnpj.search("nubank", per_page=5)
@@ -53,12 +54,23 @@ Os nomes dos parâmetros novos acompanham a API (`nome`, `municipio_codigo`, `se
 
 ## Servidor MCP
 
+Com [uv](https://docs.astral.sh/uv/) instalado, o comando `uvx` busca o servidor no branch `main` do GitHub em ambiente isolado. Não é necessário instalar o SDK separadamente. Configure seu cliente local e substitua a chave em privado.
+
 ```json
 {
   "mcpServers": {
     "cnpjaberto": {
-      "command": "cnpjaberto-mcp",
-      "env": { "CNPJABERTO_API_KEY": "sua_chave_aqui" }
+      "command": "uvx",
+      "args": [
+        "--refresh-package",
+        "cnpjaberto",
+        "--from",
+        "cnpjaberto[mcp] @ https://github.com/cnpjaberto/cnpjaberto-py/archive/refs/heads/main.zip",
+        "cnpjaberto-mcp"
+      ],
+      "env": {
+        "CNPJABERTO_API_KEY": "SUA_CHAVE_AQUI"
+      }
     }
   }
 }
@@ -66,16 +78,39 @@ Os nomes dos parâmetros novos acompanham a API (`nome`, `municipio_codigo`, `se
 
 Use o caminho absoluto do executável se o aplicativo não o encontrar no PATH. Também é possível executar `python -m cnpjaberto.mcp`. O transporte é **stdio**; stdout fica reservado ao JSON-RPC. `CNPJABERTO_BASE_URL` substitui a URL padrão no servidor MCP. Credenciais são configuração do processo, nunca argumentos das ferramentas.
 
-O recurso `cnpjaberto://guide` descreve autenticação, planos, cotas e interpretação dos dados. Todas as ferramentas consultam dados, inclusive o POST de resumos em lote, e têm anotações MCP de leitura. Cada chamada pode consumir cota. Não há repetição automática de chamadas HTTP. O cliente compartilhado é fechado no encerramento, inclusive quando a sessão é cancelada.
+O recurso `cnpjaberto://guide` descreve autenticação, planos, cotas e interpretação dos dados. Todas as ferramentas consultam dados, inclusive os dois POSTs de consulta em lote, e têm anotações MCP de leitura. Cada chamada pode consumir cota. Não há repetição automática de chamadas HTTP. O cliente compartilhado é fechado no encerramento, inclusive quando a sessão é cancelada.
 
 O extra MCP mantém a linha compatível `mcp>=1.28,<2`, conforme a [orientação oficial para v1](https://github.com/modelcontextprotocol/python-sdk/tree/v1.x). O SDK HTTP continua utilizável sem esse extra.
 
+## Redes sociais e outras consultas
+
+- Para buscar por nome, comece com `search_companies`. Confirme a empresa e o estabelecimento antes de chamar `company_social_links`. A resposta contém `social_links`, `social_evidence` e `logo_url`. Uma lista vazia indica que a base não tem links para aquele CNPJ. Preserve a fonte e a data. A presença de um link não garante que esteja ativo ou seja oficial.
+- `company_social_links_batch` é uma consulta Pro para 1 a 200 CNPJs. A API agrupa repetidos. Use `enrichment_status` para diferenciar CNPJ ausente, cadastro ainda sem enriquecimento e consulta sem links.
+- `leads` aceita UF com município ou CNAE. `rede_social` aceita `any` ou redes separadas por vírgula, como `instagram,linkedin`. Selecione um município para buscar filiais (`establishment_scope` igual a `branches` ou `all`) ou CNAEs secundários (`activity_scope` igual a `any`). O Pro permite excluir empresas já trabalhadas com `exclude_worked`. O plano grátis recebe uma prévia de até uma empresa.
+- Em `advanced_search`, use `cnpj_parcial` para encontrar matrizes por trechos de 6 a 14 letras ou números. Pontuação é literal e asteriscos são aceitos nas pontas. Os primeiros 20 resultados e o filtro de CEP estão disponíveis com chave gratuita. Filtros de contato e resultados adicionais exigem Pro. `search_owners` aceita `uf` e `search_services` aceita `q` para nome ou endereço.
+- As ferramentas MCP `stock_catalog`, `stock_tickers`, `fund_catalog` e `fund_cnpjs` filtram a resposta localmente com `q` e aceitam `page` e `per_page` (20 por padrão, até 100). Cada chamada consulta a API uma vez. No SDK, esses métodos preservam o catálogo completo.
+- O histórico usa as comparações já publicadas pela API. Preserve fontes, cobertura, lacunas e `next_cursor`. Mudanças no quadro societário podem ser correções e não comprovam saídas ou datas jurídicas. Menções a recuperação judicial na razão social não comprovam decisões ou sucesso de uma recuperação.
+
 ## Ferramentas e métodos
 
-Os nomes MCP coincidem com os métodos do SDK, exceto `lookup_cnpj` → `lookup`, `list_filiais` → `filiais` e `search_companies(query=...)` → `search(q=...)`.
+Os nomes MCP coincidem com os métodos do SDK, salvo `owner_companies_summary` → `owner_summary`, `owner_summaries_batch` → `owner_summaries`, `autocomplete_owners` → `owner_suggestions`, `municipalities_by_uf` → `municipalities`, `services_catalog` → `service_catalog`, `corporate_group` → `business_group`, `panorama_report_csv` → `panorama_csv`, `lookup_cnpj` → `lookup`, `list_filiais` → `filiais` e `search_companies(query=...)` → `search(q=...)`. Os nomes antigos de ferramentas continuam aceitos em chamadas. O MCP usa `name` em `owner_companies_summary` e `year` em `panorama_alphanumeric`, equivalentes a `nome` e `ano` no SDK.
 
 | Ferramenta | Contrato |
 |---|---|
+| `identify_companies` | Conferir a razão social de uma ou duas empresas pela raiz ou pelo CNPJ. |
+| `company_social_links` | Consultar redes sociais, WhatsApp, logo e fontes dos links cadastrados. |
+| `company_social_links_batch` | PRO · Consultar redes sociais e logos de até 200 CNPJs por vez. |
+| `company_history_summary` | Ver contagens de alterações e a cobertura entre edições. |
+| `company_history` | PRO · Consultar alterações de nome e quadro societário com e-mail confirmado. |
+| `company_pep` | Conferir possíveis correspondências com o cadastro de pessoas expostas politicamente. |
+| `list_cnaes` | Listar códigos CNAE. |
+| `cnae_hub_summary` | Ver a distribuição dos CNAEs por seção. |
+| `panorama_statistics` | Consultar estatísticas nacionais com ou sem MEIs. |
+| `judicial_recovery` | Ver menções a recuperação judicial na razão social por edição. |
+| `judicial_recovery_csv` | Obter em CSV as mudanças de menção a recuperação judicial. |
+| `stock_tickers` | Listar códigos de negociação e tipos de ativo. |
+| `stock_financials` | Consultar receita e lucro nos demonstrativos anuais e trimestrais. |
+| `fund_cnpjs` | Listar CNPJs de fundos ativos por classe. |
 | `lookup_cnpj` | Consulta CNPJ completo (14 caracteres, numérico ou alfanumérico). Com API key, estabelecimentos contém apenas o estabelecimento solicitado. Use filiais para paginar os demais. Sócios e demais campos são preservados. |
 | `list_filiais` | Filiais por CNPJ completo; filtro UF e busca textual q. Página/tamanho: 1–200. |
 | `companies_by_owner` | Empresas onde a pessoa aparece como sócia. ``cpf`` em dígitos (parcial é aceito) ajuda a desambiguar homônimos; ``exclude`` remove um ``cnpj_basico`` específico do resultado. |
@@ -84,25 +119,25 @@ Os nomes MCP coincidem com os métodos do SDK, exceto `lookup_cnpj` → `lookup`
 | `cnae_stats` | Estatísticas agregadas de um CNAE (contagem, top UFs, etc.). |
 | `panorama_overview` | Panorama nacional: totais, top UFs, top CNAEs, faixas de capital. |
 | `panorama_year` | Recorte anual: aberturas, fechamentos, série mensal, top CNAEs e UFs. |
-| `owner_summary` | Resumo das empresas de um sócio; CPF parcial ajuda a desambiguar homônimos. |
-| `owner_summaries` | Resumo em lote de até 10.000 sócios (nome e cpf opcional). A ordem dos resultados corresponde à ordem de items. Consulta sem escrita. |
+| `owner_companies_summary` | Resumo das empresas de um sócio; CPF parcial ajuda a desambiguar homônimos. |
+| `owner_summaries_batch` | Resumo em lote de até 10.000 sócios (nome e cpf opcional). A ordem dos resultados corresponde à ordem de items. Consulta sem escrita. |
 | `participations` | PRO: empresas que têm este CNPJ como sócio pessoa jurídica. |
 | `cnae_catalog` | Catálogo CNAE; secao opcional A–U. Sem seção, retorna todo o catálogo. |
 | `control_tree` | PRO: árvore de controle societário da empresa. |
 | `common_owners` | PRO: cruza sócios de 2 ou mais raízes distintas. modo: intersecao ou sobreposicao; min_empresas: 2–50. |
-| `advanced_search` | Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Contato/endereço exato e filtros com_email/com_telefone exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial. |
+| `advanced_search` | Busca por filtros combinados. Informe pelo menos um filtro seletivo. UF aceita até 5 estados separados por vírgula; CNAE, situação e porte também aceitam vírgulas. Contatos e resultados após o 20º exigem PRO. Prefira municipio_codigo e municipio_uf ao nome parcial. |
 | `competitors` | Até 8 concorrentes da empresa; o backend não aceita parâmetro limit. |
 | `person_profile` | Raio-X da pessoa por nome e CPF parcial. Free retorna prévia; PRO retorna análise completa. Preserve os indicadores de bloqueio da resposta. |
 | `search_owners` | Busca sócios por nome ou CPF/CNPJ. Exige nome ou documento; refine nomes amplos com sobrenome ou cidade. faixa_etaria aceita códigos 1–9 separados por vírgula. |
-| `owner_suggestions` | Sugestões de sócios e MEI/EI por nome (mínimo 3 caracteres). |
-| `leads` | Prospecção por UF e município obrigatórios. Resolva municipio_codigo com search_municipalities. Free mascara contatos (contact_gated); PRO libera contato. Não trate valores mascarados como contatos reais. Datas de abertura em YYYY-MM-DD. |
+| `autocomplete_owners` | Sugestões de sócios e MEI/EI por nome (mínimo 3 caracteres). |
+| `leads` | Prospecção por UF com município ou CNAE, redes sociais, filiais, idade e datas de abertura. |
 | `search_cnaes` | Busca código ou descrição CNAE; retorna lista de código e descrição. |
 | `search_municipalities` | Busca nome de município, opcionalmente por UF. Retorna códigos para leads e advanced_search. |
-| `municipalities` | Municípios de uma UF com códigos e descrições; retorna lista. |
+| `municipalities_by_uf` | Municípios de uma UF com códigos e descrições; retorna lista. |
 | `companies_by_city` | PRO: empresas do município (código), com busca por nome, logradouro e bairro. |
-| `service_catalog` | Catálogo de serviços com slugs para search_services. |
+| `services_catalog` | Catálogo de serviços com slugs para search_services. |
 | `search_services` | Empresas por slug de serviço, UF e código de município. sem_mei exclui MEIs. |
-| `business_group` | PRO: mapa do grupo empresarial por vínculos societários. Mapas amplos podem retornar 503. |
+| `corporate_group` | PRO: mapa do grupo empresarial por vínculos societários. Mapas amplos podem retornar 503. |
 | `red_flags` | Indicadores cadastrais de atenção da empresa. São sinais para análise, não prova de irregularidade. |
 | `ownership_network` | Rede societária por nome ou CPF. Use cpf parcial para reduzir homônimos; refine buscas amplas. |
 | `compliance_summary` | Resumo de sanções diretas e dívida ativa da própria pessoa jurídica; sem PEP de sócios. |
@@ -110,7 +145,7 @@ Os nomes MCP coincidem com os métodos do SDK, exceto `lookup_cnpj` → `lookup`
 | `active_debt` | Dívida ativa PGFN. encontrado=false é resultado válido, não erro 404. |
 | `panorama_catalog` | Catálogo de períodos e edições publicados; use antes de solicitar relatórios. |
 | `panorama_report` | Relatório publicado por período, UF (BR por padrão), recorte, tema e edição. Consulte panorama_catalog para valores disponíveis. |
-| `panorama_csv` | CSV do relatório publicado; retorna texto, não JSON. tabela padrão cnaes. Consulte panorama_catalog para períodos e recortes disponíveis. |
+| `panorama_report_csv` | CSV do relatório publicado; retorna texto, não JSON. tabela padrão cnaes. Consulte panorama_catalog para períodos e recortes disponíveis. |
 | `panorama_revisions` | Revisões publicadas de um período do panorama. |
 | `panorama_alphanumeric` | Painel de CNPJs alfanuméricos: totais e série mensal do ano solicitado. |
 | `stock_catalog` | Catálogo B3; tipo opcional ACAO, FII, BDR, UNT ou ETF. |
@@ -124,11 +159,9 @@ Os nomes MCP coincidem com os métodos do SDK, exceto `lookup_cnpj` → `lookup`
 ## Planos e limites de integração
 
 - **PRO:** endereço/contato compartilhado, participações, grupo empresarial, árvore de controle, sócios em comum, empresas por cidade e dossiê de compliance. O backend também reconhece planos Starter ativos conforme suas regras de vigência.
-- **Busca avançada:** filtros usuais disponíveis no Free; presença ou valor de e-mail/telefone e endereço exato exigem PRO.
-- **Leads:** UF e código de município são obrigatórios. Free recebe contatos mascarados e `contact_gated`; PRO recebe contatos disponíveis na base. Não use os valores mascarados como dados reais.
 - **Raio-X:** Free recebe prévia; PRO recebe a análise completa. O SDK preserva a resposta e seus indicadores de bloqueio.
 - **Limites:** busca textual exige 4 caracteres, páginas 1–50 e até 20 resultados. Filiais aceitam páginas/tamanho até 200 e busca `q`. Busca avançada/leads aceitam até 50 páginas de 50 resultados. Busca de sócios: 25 páginas de 50. Empresas por cidade: 200 páginas de 100. Resumos em lote: até 10.000 itens, com resultados na mesma ordem.
-- **Sessão web:** `/api/exports` e `/api/auth/api-key/*` ainda exigem autenticação de sessão, e não funcionam só com `X-API-Key`. Não são expostos como ferramentas de integração. Exportações privadas, rotação de chave, cobrança, administração e chat interno não fazem parte deste SDK. `panorama_csv` é a exportação de uma publicação pública e está disponível.
+- **Sessão web:** `/api/exports` e `/api/auth/api-key/*` ainda exigem autenticação de sessão, e não funcionam só com `X-API-Key`. Não são expostos como ferramentas de integração. Exportações privadas, rotação de chave, cobrança, administração e chat interno não fazem parte deste SDK. `panorama_report_csv` é a exportação de uma publicação pública e está disponível.
 
 ## Erros
 
@@ -170,7 +203,7 @@ python -m venv .venv
 .venv/bin/python -m build --no-isolation
 ```
 
-Contratos revisados contra o backend do repositório `cnpj`, commit `50b17005c81d4c81f2faebd8f322dc5e93d66405` (2026-10-04), incluindo rotas, serviços de autenticação e gates de plano. Testes usam transporte HTTP simulado e sessões MCP reais em memória/stdio; não requerem conta e não consomem cota. Cobrem todas as ferramentas, serialização, erros, planos, schemas e encerramento. Não substituem uma consulta autenticada de ponta a ponta ao ambiente de produção.
+Contratos revisados contra o backend do repositório `cnpj`, commit `7dcdd5efc5656c275391ab103b969c61cf7d17b2` (2026-12-18), incluindo rotas, serviços de autenticação e gates de plano. Testes usam transporte HTTP simulado e sessões MCP reais em memória/stdio; não requerem conta e não consomem cota. Cobrem todas as ferramentas, serialização, erros, planos, schemas e encerramento. Não substituem uma consulta autenticada de ponta a ponta ao ambiente de produção.
 
 ## Fontes de dados
 

@@ -81,6 +81,20 @@ def test_legacy_parameters_and_new_filial_query(sdk, httpx_mock):
         ("owner_summaries", {"items": [{"nome": "Maria", "other": "bad"}]}),
         ("owner_summaries", {"items": [{"nome": "Maria"}] * 10001}),
         ("fund", {"cnpj": "12ABC34501DE35"}),
+        ("stock_financials", {"cnpj": "12ABC34501DE35"}),
+        ("stock_ticker", {"ticker": "../bad"}),
+        ("company_social_links_batch", {"cnpjs": []}),
+        ("company_social_links_batch", {"cnpjs": [CNPJ] * 201}),
+        ("company_social_links_batch", {"cnpjs": [CNPJ, "bad"]}),
+        ("identify_companies", {"cnpjs": ["123456789012"]}),
+        ("company_history", {"cnpj": CNPJ, "cursor": "x" * 161}),
+        ("company_history", {"cnpj": CNPJ, "kind": "bad"}),
+        ("advanced_search", {"cnpj_parcial": "12*3456"}),
+        ("leads", {"uf": "SP"}),
+        ("leads", {"uf": "SP", "cnae": "6201501", "activity_scope": "any"}),
+        ("leads", {"uf": "SP", "cnae": "6201501", "establishment_scope": "branches"}),
+        ("leads", {"uf": "SP", "cnae": "6201501", "rede_social": "foo"}),
+        ("judicial_recovery", {"edicao": "2026"}),
     ],
 )
 def test_invalid_inputs(sdk, method, kwargs):
@@ -256,3 +270,26 @@ def test_owned_client_and_environment(monkeypatch):
         assert sdk.api_key == "from-env"
         http = sdk._http
     assert http.is_closed
+
+
+def test_social_batch_normalization_and_missing_result(sdk, httpx_mock):
+    payload = {
+        "results": [
+            {
+                "cnpj": "12ABC34501DE35",
+                "social_links": [],
+                "enrichment_status": "not_found",
+            }
+        ]
+    }
+    httpx_mock.add_response(json=payload)
+    assert sdk.company_social_links_batch(["12.abc.345/01de-35"]) == payload
+    assert json.loads(httpx_mock.get_request().content) == {"cnpjs": ["12ABC34501DE35"]}
+
+
+def test_statewide_leads_with_social_filter(sdk, httpx_mock):
+    httpx_mock.add_response(json={"preview": True})
+    sdk.leads("SP", cnae="6201501", rede_social="Instagram,LinkedIn")
+    query = httpx_mock.get_request().url.params
+    assert "municipio_codigo" not in query
+    assert query["rede_social"] == "instagram,linkedin"
